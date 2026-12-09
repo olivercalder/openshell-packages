@@ -24,9 +24,11 @@ The helper always runs `snapcraft pack`; omit the `pack` command and pass only i
 options. It copies the entire current directory from a read-only mount into one
 ephemeral container, so recipes can use any repository files. It also works in CI.
 
-The Snap workflow builds amd64 and arm64 packages on pull requests, pushes to
-`main`, or manual dispatch. Built snaps are available as workflow artifacts;
-the workflow does not publish to the Snap Store.
+The Snap CI workflow builds amd64 and arm64 packages on pull requests, pushes to
+`main`, or manual dispatch, then tests the same run's amd64 snap with Spread.
+Built snaps are available as workflow artifacts. The reusable Snap workflow can
+also be dispatched manually for builds only. Neither workflow publishes to the
+Snap Store.
 
 ## Updating a nix source
 
@@ -142,6 +144,24 @@ in parallel.
 Executable helpers under `tests/lib/` provide focused commands which should be
 reusable by other test frameworks. Do not run destructive fixture helpers on a
 workstation or a VM containing work you want to keep.
+
+#### Spread in CI
+
+`.github/workflows/snap-ci.yml` coordinates builds and the reusable `spread.yml`
+workflow. CI runs only `tests/snap/` and `tests/canary-snap-store/`, initially
+on amd64. Once .deb and .rpm packaging are added, the `tests/deb` and `tests/rpm`
+suites should be enabled in CI as well.
+
+Systems are discovered with `spread -list` for each suite, with one system per
+`openshell-hosted-amd64-8` runner, so only one VM per runner. Runners need
+snapd, passwordless sudo, and working KVM.
+
+Store canaries run only on pushes to `main`, after successful builds and local
+snap tests, and install the `latest/edge` channel of the OpenShell snap directly
+from the Store without local artifacts or manual interface connections. Until
+publishing is implemented, they test the existing Store revision. Once snap
+publishing is added to the CI, they should always run after the publishing
+workflow and test the just-published snap channel.
 
 ### tmachine
 

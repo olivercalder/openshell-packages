@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+
+name: Snap CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build snaps
+    uses: ./.github/workflows/snap.yml
+
+  local-snap:
+    name: Test built snap
+    needs: build
+    uses: ./.github/workflows/spread.yml
+    with:
+      suite: snap
+
+  # TODO: insert publishing AFTER local-snap, then make canaries need that
+  # successful publishing job instead. Publication must not depend on canaries
+  # of the old Store revision. Serialize the complete run there, not each stage.
+  store-canaries:
+    name: Test Snap Store installation
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: local-snap
+    uses: ./.github/workflows/spread.yml
+    with:
+      suite: canary-snap-store

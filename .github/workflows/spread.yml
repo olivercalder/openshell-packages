@@ -100,7 +100,7 @@ jobs:
 
       - name: Install image-garden
         run: |
-          sudo snap install image-garden --channel-latest/stable
+          sudo snap install image-garden --channel=latest/stable
           sudo snap set image-garden spread-variant=plus
           sudo snap alias image-garden.spread spread
           sudo snap connect image-garden:kvm

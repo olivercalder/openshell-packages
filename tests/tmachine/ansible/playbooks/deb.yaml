@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+- ansible.builtin.import_playbook: package-tests.yaml
+  vars:
+    test_suite: deb
+    gateway_kind: user-service
+    package_supported: "{{ test_platform.startswith('ubuntu-') and test_runtime in ['docker', 'podman', 'vm'] and (test_runtime != 'podman' or test_platform == 'ubuntu-26.04') }}"
+    package_scenarios:
+      - {scope: user, mounts: false}
+      - {scope: user, mounts: true}
+    expected_driver: "{{ test_runtime }}"
+    expect_rejection: false
+    check_nnp: false
+    configure_driver: "{{ scenario.mounts or test_runtime in ['podman', 'vm'] }}"
+    test_action: "{{ 'mounts' if scenario.mounts else 'lifecycle' }}"

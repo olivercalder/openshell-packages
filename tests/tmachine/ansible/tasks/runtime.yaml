@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Install native Docker
+  ansible.builtin.package:
+    name: "{{ 'docker.io' if ansible_facts.os_family == 'Debian' else 'moby-engine' }}"
+    state: present
+  when: test_runtime in ['docker', 'docker-podman']
+- name: Start native Docker
+  ansible.builtin.systemd_service:
+    name: docker.service
+    enabled: true
+    state: started
+  when: test_runtime in ['docker', 'docker-podman']
+- name: Create Docker socket group before starting the Docker snap
+  ansible.builtin.group:
+    name: docker
+    system: true
+  when: test_runtime == 'docker-snap'
+- name: Install Docker snap
+  ansible.builtin.command: snap install docker
+  when: test_runtime == 'docker-snap'
+- name: Grant Docker socket access
+  ansible.builtin.user:
+    name: "{{ test_user }}"
+    groups: docker
+    append: true
+  when: test_runtime in ['docker', 'docker-podman', 'docker-snap']
+- name: Install Podman and rootless dependencies
+  ansible.builtin.package:
+    name: "{{ ['podman', 'uidmap', 'slirp4netns', 'fuse-overlayfs'] if ansible_facts.os_family == 'Debian' else ['podman'] }}"
+    state: present
+  when: test_runtime in ['podman', 'docker-podman']
+- name: Verify subordinate ID allocation
+  ansible.builtin.command: "grep -q ^{{ test_user }}: {{ item }}"
+  loop: [/etc/subuid, /etc/subgid]
+  changed_when: false
+  when: test_runtime in ['podman', 'docker-podman']
+- name: Enable system Podman socket for system-gateway scenarios
+  ansible.builtin.systemd_service:
+    name: podman.socket
+    enabled: true
+    state: started
+  when: test_runtime in ['podman', 'docker-podman']
+- name: Verify the system Podman runtime is usable
+  ansible.builtin.command: podman info
+  changed_when: false
+  when: test_runtime in ['podman', 'docker-podman']
+- name: Prepare nested VM driver
+  when: test_runtime == 'vm'
+  block:
+    - name: Install VM filesystem tools
+      ansible.builtin.package:
+        name: e2fsprogs
+        state: present
+    - name: Read guest KVM device group
+      ansible.builtin.stat:
+        path: /dev/kvm
+      register: kvm
+    - name: Require nested virtualization
+      ansible.builtin.assert:
+        that: kvm.stat.exists and kvm.stat.ischr
+        fail_msg: The VM driver requires nested KVM on this host.
+    - name: Grant the gateway user access to nested KVM
+      ansible.builtin.user:
+        name: "{{ test_user }}"
+        groups: "{{ kvm.stat.gr_name }}"
+        append: true

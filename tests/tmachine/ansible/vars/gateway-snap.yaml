@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+gateway_is_snap: true
+gateway_user_service: snap.openshell.user-gateway.service
+user_config_root: "{{ test_home }}/snap/openshell/common/.config/openshell"
+user_tls: "{{ test_home }}/snap/openshell/common/.local/state/openshell/tls"

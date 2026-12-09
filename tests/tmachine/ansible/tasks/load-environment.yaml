@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Read prepared environment
+  ansible.builtin.slurp:
+    src: "{{ test_root }}/environment.json"
+  register: prepared_environment
+- name: Load prepared environment
+  ansible.builtin.set_fact:
+    test_platform: "{{ (prepared_environment.content | b64decode | from_json).test_platform }}"
+    test_runtime: "{{ (prepared_environment.content | b64decode | from_json).test_runtime }}"
+- name: Read gateway account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ test_user }}"
+- name: Set gateway account IDs
+  ansible.builtin.set_fact:
+    test_uid: "{{ ansible_facts.getent_passwd[test_user][1] }}"
+    test_gid: "{{ ansible_facts.getent_passwd[test_user][2] }}"

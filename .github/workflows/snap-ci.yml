@@ -19,7 +19,7 @@ jobs:
   local-snap:
     name: Test built snap
     needs: build
-    uses: ./.github/workflows/spread.yml
+    uses: ./.github/workflows/tmachine.yml
     with:
       suite: snap
 
@@ -30,6 +30,6 @@ jobs:
     name: Test Snap Store installation
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: local-snap
-    uses: ./.github/workflows/spread.yml
+    uses: ./.github/workflows/tmachine.yml
     with:
-      suite: canary-snap-store
+      suite: snap-store

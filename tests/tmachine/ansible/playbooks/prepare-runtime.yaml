@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Prepare the selected compute runtimes
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files: [../vars/main.yaml]
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+    - name: Gather platform facts
+      ansible.builtin.setup:
+    - name: Load baseline environment
+      ansible.builtin.import_tasks: ../tasks/load-environment.yaml
+    - name: Read runtime selection
+      ansible.builtin.include_vars:
+        file: "{{ runtime_config }}"
+        name: runtime_selection
+    - name: Select runtime preparation
+      ansible.builtin.set_fact:
+        test_runtime: "{{ runtime_selection.test_runtime }}"
+    - name: Prepare and verify runtimes with failure diagnostics
+      block:
+        - name: Install runtime prerequisites
+          ansible.builtin.include_tasks: ../tasks/runtime.yaml
+        - name: Restart the user manager after changing supplementary groups
+          ansible.builtin.systemd_service:
+            name: "user@{{ test_uid }}.service"
+            state: restarted
+        - name: Wait for the user bus
+          become_user: "{{ test_user }}"
+          ansible.builtin.command: systemctl --user daemon-reload
+          environment: "{{ user_environment }}"
+          register: user_bus
+          until: user_bus.rc == 0
+          retries: 30
+          delay: 1
+          changed_when: false
+        - name: Start rootless Podman socket
+          become_user: "{{ test_user }}"
+          ansible.builtin.systemd_service:
+            name: podman.socket
+            scope: user
+            enabled: true
+            state: started
+          environment: "{{ user_environment }}"
+          when: test_runtime in ['podman', 'docker-podman']
+        - name: Verify runtime access from the test account
+          become_user: "{{ test_user }}"
+          ansible.builtin.command:
+            argv: "{{ ['bash', '-c', 'exec 3<>/dev/kvm'] if test_runtime == 'vm' else (['snap', 'run', 'docker', 'info'] if test_runtime == 'docker-snap' else [item, 'info']) }}"
+          environment: "{{ user_environment }}"
+          loop: "{{ ['docker', 'podman'] if test_runtime == 'docker-podman' else [test_runtime] }}"
+          when: test_runtime != 'none'
+          register: runtime_access
+          until: runtime_access.rc == 0
+          retries: 30
+          delay: 2
+          changed_when: false
+        - name: Persist the prepared runtime selection for package installation and tests
+          ansible.builtin.copy:
+            content: "{{ {'test_platform': test_platform, 'test_runtime': test_runtime} | to_json }}"
+            dest: "{{ test_root }}/environment.json"
+            mode: '0644'
+      rescue:
+        - name: Collect runtime preparation diagnostics
+          ansible.builtin.include_tasks: ../tasks/diagnostics.yaml
+        - name: Fail runtime preparation
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_task.name }} failed; see the task output and diagnostics above."

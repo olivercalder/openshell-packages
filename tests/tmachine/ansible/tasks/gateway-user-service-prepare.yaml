@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Choose native user-service gateway paths and service
+  ansible.builtin.set_fact:
+    gateway_config: "{{ user_config_root }}/gateway.toml"
+    gateway_tls: "{{ user_tls }}"
+    gateway_service: "{{ gateway_user_service }}"
+    gateway_owner: "{{ test_user }}"
+    gateway_directory_mode: '0700'
+    mount_source: "{{ test_home }}"

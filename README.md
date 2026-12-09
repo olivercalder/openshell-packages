@@ -25,7 +25,7 @@ options. It copies the entire current directory from a read-only mount into one
 ephemeral container, so recipes can use any repository files. It also works in CI.
 
 The Snap CI workflow builds amd64 and arm64 packages on pull requests, pushes to
-`main`, or manual dispatch, then tests the same run's amd64 snap with Spread.
+`main`, or manual dispatch, then tests the same run's amd64 snap with tmachine.
 Built snaps are available as workflow artifacts. The reusable Snap workflow can
 also be dispatched manually for builds only. Neither workflow publishes to the
 Snap Store.
@@ -108,67 +108,54 @@ nix flake check
 
 ## Integration tests
 
-### Spread package tests
+Tests run in disposable tmachine VMs using Nix and KVM, with Ubuntu 24.04,
+Ubuntu 26.04, and Fedora 44 guests. VM-driver tests additionally need nested KVM.
+The host needs working `/dev/kvm` access for both the invoking user and Nix
+builders, and `kvm` in Nix's `system-features` when building guest images locally.
 
-Spread runs package and driver tests in disposable image-garden VMs. It requires
-Linux with KVM; VM-driver tests also require nested virtualization. Install the
-spread backend first:
-
-```sh
-sudo snap install image-garden
-sudo snap alias image-garden.spread spread
-```
-
-Place any package artifacts to test in the repository root, with one
-matching artifact per package and architecture matching the test suites
-you intend to run.
-
-Then, run any combination of systems, suites, and tests you wish:
+Stage architecture-matching packages under these fixed names. Only the selected
+installer's artifacts are required:
 
 ```sh
-spread -list
-# runs all tests for ubuntu 26.04
-spread -v garden:ubuntu-cloud-26.04
-# runs the deb test suite on all systems
-spread -v garden:tests/deb/
-# runs the rpm test suite on fedora 44
-spread -v garden:fedora-cloud-44:tests/rpm/
-# runs a particular test from the snap suite on debian 12
-spread -v garden:debian-cloud-12:tests/snap/user-podman-mount
+mkdir -p artifacts
+cp openshell_0.1.11_amd64.snap artifacts/openshell.snap
+# For native package tests:
+cp openshell_0.1.11-1_amd64.deb artifacts/openshell.deb
+cp openshell-0.1.11-1.fc44.x86_64.rpm artifacts/openshell.rpm
+cp openshell-gateway-0.1.11-1.fc44.x86_64.rpm artifacts/openshell-gateway.rpm
 ```
 
-Run `spread -v garden` for the full applicable matrix, including Snap Store
-canaries, though beware that this requires a lot of system memory, as VMs run
-in parallel.
-
-Executable helpers under `tests/lib/` provide focused commands which should be
-reusable by other test frameworks. Do not run destructive fixture helpers on a
-workstation or a VM containing work you want to keep.
-
-#### Spread in CI
-
-`.github/workflows/snap-ci.yml` coordinates builds and the reusable `spread.yml`
-workflow. CI runs only `tests/snap/` and `tests/canary-snap-store/`, initially
-on amd64. Once .deb and .rpm packaging are added, the `tests/deb` and `tests/rpm`
-suites should be enabled in CI as well.
-
-Systems are discovered with `spread -list` for each suite, with one system per
-`openshell-hosted-amd64-8` runner, so only one VM per runner. Runners need
-snapd, passwordless sudo, and working KVM.
-
-Store canaries run only on pushes to `main`, after successful builds and local
-snap tests, and install the `latest/edge` channel of the OpenShell snap directly
-from the Store without local artifacts or manual interface connections. Until
-publishing is implemented, they test the existing Store revision. Once snap
-publishing is added to the CI, they should always run after the publishing
-workflow and test the just-published snap channel.
-
-### tmachine
-
-Run the integration tests in an Ubuntu or a Fedora virtual machine. This needs
-Linux with KVM:
+Select a baseline platform and testsuite to run all of its supported runtime
+variants. Each `--runtime` flag narrows the run to one variant; repeat it to select
+multiple independent variants. `docker+podman` selects the tests with both
+installed, while `none` selects no-runtime rejection tests. The suite selects the
+OpenShell package automatically:
 
 ```sh
-nix run .#tmachine -- test ubuntu none boot
-nix run .#tmachine -- test fedora none boot
+nix run .#tmachine -- test ubuntu-24.04 boot
+nix run .#tmachine -- test ubuntu-26.04 snap
+nix run .#tmachine -- test ubuntu-26.04 snap --runtime docker
+# Separate Docker-only and Podman-only test VMs:
+nix run .#tmachine -- test ubuntu-26.04 snap --runtime docker --runtime podman
+# One VM with both runtimes installed:
+nix run .#tmachine -- test ubuntu-26.04 snap --runtime docker+podman
+nix run .#tmachine -- test ubuntu-26.04 snap --runtime none
+nix run .#tmachine -- test ubuntu-26.04 deb --runtime podman
+nix run .#tmachine -- test ubuntu-24.04 deb --runtime vm
+nix run .#tmachine -- test fedora-44 rpm --runtime podman
+# Fresh Store installation; no local artifacts are needed:
+nix run .#tmachine -- test ubuntu-26.04 snap-store --runtime docker
 ```
+
+Each package testsuite is independent. See [the test layout and coverage
+table](tests/tmachine/README.md) for all supported environment combinations.
+
+`.github/workflows/snap-ci.yml` builds amd64/arm64 snaps, then calls the reusable
+`tmachine.yml` workflow to test this run's amd64 snap. Ordinary GitHub matrix
+jobs run one platform/suite per runner, with its variants run sequentially.
+deb/rpm tests remain local until their build pipelines exist.
+
+Store canaries run on pushes to `main` after local snap tests. They install
+`latest/edge` afresh and check automatic interface connections without manually
+connecting them. Until publishing exists, they test the current Store revision.
+Future publication belongs after local tests, with canaries following publication.

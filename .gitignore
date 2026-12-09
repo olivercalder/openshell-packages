@@ -5,9 +5,10 @@
 /*.deb
 /*.rpm
 
-# Local Spread and image-garden state and test results.
-/.image-garden/
-/.spread-reuse*.yaml
+# Native tmachine package inputs and output.
+/artifacts/
+/result
+/tmachine.log
 
 # Python packaging tests.
 __pycache__/

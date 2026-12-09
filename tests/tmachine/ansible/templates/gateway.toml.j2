@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+[openshell]
+version = 2
+
+[openshell.gateway]
+compute_driver = "{{ expected_driver }}"
+{% if expected_driver == 'vm' %}
+guest_tls_ca = "{{ user_tls }}/ca.crt"
+{% endif %}
+
+[openshell.drivers.{{ expected_driver }}]
+{% if expected_driver == 'podman' %}
+socket_path = "/run/user/{{ test_uid }}/podman/podman.sock"
+{% if scenario.mounts %}
+userns = "keep-id:uid=1000,gid=1000"
+{% endif %}
+{% elif expected_driver == 'vm' %}
+grpc_endpoint = "https://host.openshell.internal:17670"
+driver_dir = "/usr/libexec/openshell"
+state_dir = "{{ test_home }}/.local/state/openshell/vm-driver"
+sandbox_uid = {{ test_uid }}
+sandbox_gid = {{ test_gid }}
+{% endif %}
+{% if scenario.mounts %}
+allow_driver_config = true
+enable_bind_mounts = true
+
+[openshell.drivers.{{ expected_driver }}.resource_admission]
+enabled = false
+{% endif %}

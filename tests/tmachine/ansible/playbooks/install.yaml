@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Install the package under test
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files: [../vars/main.yaml]
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+    - name: Read installer definition
+      ansible.builtin.include_vars:
+        file: "{{ installer_config }}"
+    - name: Load environment
+      ansible.builtin.import_tasks: ../tasks/load-environment.yaml
+    - name: Check package compatibility
+      ansible.builtin.assert:
+        that:
+          - package_format != 'deb' or test_platform.startswith('ubuntu-')
+          - package_format != 'rpm' or test_platform == 'fedora-44'
+          - package_format != 'snap' or test_runtime != 'vm'
+    - name: Install package and preserve failure diagnostics
+      block:
+        - name: Copy snap artifact
+          ansible.builtin.copy:
+            src: "{{ openshell_snap }}"
+            dest: "{{ test_root }}/openshell.snap"
+            mode: '0644'
+          when: package_format == 'snap'
+        - name: Enable snap user daemons
+          ansible.builtin.command: snap set system experimental.user-daemons=true
+          when: package_format == 'snap'
+        - name: Install local snap
+          ansible.builtin.command: "snap install {{ test_root }}/openshell.snap --dangerous"
+          when: package_format == 'snap'
+        - name: Connect local snap interfaces
+          ansible.builtin.command:
+            argv: [snap, connect, "openshell:{{ item.plug }}", "{{ item.slot }}"]
+          loop:
+            - plug: docker
+              slot: "{{ 'docker:docker-daemon' if test_runtime == 'docker-snap' else ':docker' }}"
+            - {plug: podman, slot: ':podman'}
+            - {plug: log-observe, slot: ':log-observe'}
+            - {plug: system-observe, slot: ':system-observe'}
+          when: package_format == 'snap'
+        - name: Copy Debian artifact
+          ansible.builtin.copy:
+            src: "{{ openshell_deb }}"
+            dest: "{{ test_root }}/openshell.deb"
+            mode: '0644'
+          when: package_format == 'deb'
+        - name: Install Debian package
+          ansible.builtin.apt:
+            deb: "{{ test_root }}/openshell.deb"
+            lock_timeout: 300
+          when: package_format == 'deb'
+        - name: Copy RPM artifacts
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ test_root }}/{{ item.name }}"
+            mode: '0644'
+          loop:
+            - src: "{{ openshell_rpm | default('') }}"
+              name: openshell.rpm
+            - src: "{{ openshell_gateway_rpm | default('') }}"
+              name: openshell-gateway.rpm
+          when: package_format == 'rpm'
+        - name: Install RPM packages
+          ansible.builtin.dnf:
+            name: ["{{ test_root }}/openshell.rpm", "{{ test_root }}/openshell-gateway.rpm"]
+            disable_gpg_check: true
+            state: present
+          when: package_format == 'rpm'
+        - name: Record installed package format
+          ansible.builtin.copy:
+            content: "{{ package_format }}"
+            dest: "{{ test_root }}/package-format"
+            mode: '0644'
+      rescue:
+        - name: Collect installation diagnostics
+          ansible.builtin.include_tasks: ../tasks/diagnostics.yaml
+        - name: Fail installation
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_task.name }} failed; see the task output and diagnostics above."

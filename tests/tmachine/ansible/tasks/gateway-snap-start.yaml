@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Select snap gateway mode
+  ansible.builtin.command: "snap set openshell gateway-mode={{ scenario.scope }}"
+  register: gateway_mode
+  failed_when: gateway_mode.rc != 0 and not expect_rejection
+- name: Start the snap user gateway when selected
+  ansible.builtin.include_tasks: gateway-user-service-start.yaml
+  when: scenario.scope == 'user'

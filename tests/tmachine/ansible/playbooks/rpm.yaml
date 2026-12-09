@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+- ansible.builtin.import_playbook: package-tests.yaml
+  vars:
+    test_suite: rpm
+    gateway_kind: user-service
+    package_supported: "{{ test_platform == 'fedora-44' and test_runtime == 'podman' }}"
+    package_scenarios:
+      - {scope: user, mounts: false}
+      - {scope: user, mounts: true}
+    expected_driver: "{{ test_runtime }}"
+    expect_rejection: false
+    check_nnp: false
+    # Keep the package's default driver configuration in the lifecycle case.
+    configure_driver: "{{ scenario.mounts }}"
+    test_action: "{{ 'mounts' if scenario.mounts else 'lifecycle' }}"

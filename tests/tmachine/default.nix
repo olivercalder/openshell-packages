@@ -2,6 +2,7 @@
 {
   ansible,
   formats,
+  pkgs,
   openshell,
   qemu,
   sshpass,
@@ -10,11 +11,12 @@
 }:
 let
   inherit (stdenv.hostPlatform) system;
-  images = import "${openshell}/tests/tmachine/images.nix" {
-    pkgs = openshell.inputs.nixpkgs.legacyPackages.${system};
-  };
+  images = import ./images.nix { inherit pkgs openshell; };
   config = (formats.yaml { }).generate "tmachine-config.yaml" (
-    import ./config.nix { inherit images; }
+    import ./config.nix {
+      inherit images;
+      inherit (pkgs) lib writeText;
+    }
   );
 in
 writeShellApplication {
@@ -25,7 +27,7 @@ writeShellApplication {
     sshpass
   ];
   runtimeEnv.ANSIBLE_CONFIG = "${./ansible}/ansible.cfg";
-  text = ''
-    exec ${openshell.packages.${system}.tmachine-unwrapped}/bin/tmachine --config ${config} "$@"
-  '';
+  runtimeEnv.TMACHINE_BINARY = "${openshell.packages.${system}.tmachine-unwrapped}/bin/tmachine";
+  runtimeEnv.TMACHINE_CONFIG = "${config}";
+  text = builtins.readFile ./cli.sh;
 }

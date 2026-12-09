@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# Deliberately part of the testsuite, never a cached installer layer.
+- name: Require a clean Store-canary installation
+  ansible.builtin.command: snap list openshell
+  register: prior_snap
+  changed_when: false
+  failed_when: prior_snap.rc == 0
+- name: Install current edge snap without manual interface connections
+  ansible.builtin.command: snap install openshell --channel=latest/edge
+- name: Check published defaults and automatic connections
+  ansible.builtin.shell: |
+    set -euo pipefail
+    snap info openshell | grep -E '^tracking: +latest/edge$'
+    test "$(snap get openshell gateway-mode)" = user
+    connections=$(snap connections openshell)
+    grep -E '^docker +openshell:docker +:docker +' <<< "$connections"
+    grep -E '^log-observe +openshell:log-observe +:log-observe +' <<< "$connections"
+    grep -E '^system-observe +openshell:system-observe +:system-observe +' <<< "$connections"
+    if grep -E '^podman +openshell:podman +' <<< "$connections"; then
+      echo 'Published snap capability changed: update the canary to assert Podman auto-connection positively' >&2
+      exit 1
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false

@@ -49,6 +49,10 @@
           };
 
           packages.tmachine = pkgs.callPackage ./tests/tmachine { inherit (inputs) openshell; };
+          checks.tmachine-cli = pkgs.runCommand "tmachine-cli-check" { } ''
+            ${pkgs.bash}/bin/bash ${./tests/tmachine/cli-test.sh} ${./tests/tmachine/cli.sh}
+            touch "$out"
+          '';
         };
     };
 }

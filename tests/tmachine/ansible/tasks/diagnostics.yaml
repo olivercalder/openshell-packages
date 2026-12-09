@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Collect OS, snap, runtime, and gateway diagnostics
+  ansible.builtin.shell: |
+    uname -a
+    cat /etc/os-release
+    snap version
+    snap list --all
+    snap connections openshell
+    snap services openshell
+    snap changes
+    for change in $(snap changes 2>/dev/null | awk '$2 == "Error" { print $1 }'); do
+      snap tasks "$change"
+    done
+    systemctl status docker.service snap.openshell.system-gateway.service --no-pager
+    journalctl -u snapd.service -u snap.openshell.system-gateway.service --no-pager -n 200
+    runuser -u {{ test_user | quote }} -- env \
+      XDG_RUNTIME_DIR=/run/user/{{ test_uid }} \
+      DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ test_uid }}/bus \
+      journalctl --user -u openshell-gateway.service -u snap.openshell.user-gateway.service --no-pager -n 200
+    ss -ltnp
+  register: diagnostics
+  changed_when: false
+  failed_when: false
+- name: Show diagnostics
+  ansible.builtin.debug:
+    var: diagnostics.stdout_lines

@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Package tests
+
+on:
+  workflow_call:
+    inputs:
+      suite:
+        description: Native tmachine testsuite (snap or snap-store)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: ${{ inputs.suite }} / ${{ matrix.platform }}
+    runs-on: openshell-hosted-amd64-8
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-24.04, ubuntu-26.04, fedora-44]
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      SUITE: ${{ inputs.suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate requested testsuite
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          case "$SUITE" in
+            snap) ;;
+            snap-store) test "$EVENT" = push && test "$REF" = refs/heads/main ;;
+            *) echo "::error::Unsupported testsuite: $SUITE"; exit 1 ;;
+          esac
+
+      - name: Enable KVM access
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - uses: DeterminateSystems/determinate-nix-action@e847f25223456b3058e12f7fc9d777b6a6f25060 # v3.23.2
+        with:
+          summarize: false
+          extra-conf: |
+            accept-flake-config = true
+            system-features = nixos-test benchmark big-parallel kvm
+
+      - name: Download this run's amd64 snap
+        if: inputs.suite == 'snap'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: snap-linux-amd64
+          path: artifacts
+
+      - name: Stage the package under test
+        if: inputs.suite == 'snap'
+        run: |
+          shopt -s nullglob
+          snaps=(artifacts/*.snap)
+          test "${#snaps[@]}" = 1
+          if [[ "${snaps[0]}" != artifacts/openshell.snap ]]; then
+            mv "${snaps[0]}" artifacts/openshell.snap
+          fi
+
+      - name: Compute setup layer key
+        id: layer-key
+        run: echo "key=$(nix run .#tmachine -- layer-key "$PLATFORM")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache environment setup only
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/tmachine/disks/setup/*.qcow2
+          key: tmachine-${{ runner.os }}-${{ runner.arch }}-${{ steps.layer-key.outputs.key }}
+
+      - name: Run package tests
+        timeout-minutes: 150
+        run: |
+          nix run .#tmachine -- test "$PLATFORM" "$SUITE" 2>&1 | tee tmachine.log
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: tmachine-${{ inputs.suite }}-${{ matrix.platform }}-amd64
+          path: tmachine.log
+          if-no-files-found: warn
+          retention-days: 7

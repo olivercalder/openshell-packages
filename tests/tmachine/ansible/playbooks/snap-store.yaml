@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+- ansible.builtin.import_playbook: package-tests.yaml
+  vars:
+    test_suite: snap-store
+    gateway_kind: snap
+    package_supported: "{{ test_runtime in ['docker', 'podman'] and (test_runtime != 'podman' or test_platform != 'ubuntu-24.04') }}"
+    prepare_suite_tasks: ../tasks/store.yaml
+    verify_local_installer: false
+    package_scenarios:
+      - {scope: user, mounts: false}
+      - {scope: system, mounts: false, enabled: "{{ test_runtime == 'docker' }}"}
+    expected_driver: "{{ test_runtime }}"
+    expect_rejection: "{{ test_runtime == 'podman' and test_platform.startswith('ubuntu-') }}"
+    check_nnp: "{{ test_runtime == 'podman' }}"
+    configure_driver: false
+    test_action: "{{ 'gateway' if test_runtime == 'docker' else 'lifecycle' }}"

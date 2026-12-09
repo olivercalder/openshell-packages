@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Stop the previous system snap gateway
+  ansible.builtin.systemd_service:
+    name: snap.openshell.system-gateway.service
+    state: stopped
+- name: Clear previous system snap configuration and TLS
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /var/snap/openshell/common/gateway.toml
+    - /var/snap/openshell/common/tls
+- name: Choose snap gateway paths and service
+  ansible.builtin.set_fact:
+    gateway_config: "{{ '/var/snap/openshell/common/gateway.toml' if scenario.scope == 'system' else user_config_root ~ '/gateway.toml' }}"
+    gateway_tls: "{{ '/var/snap/openshell/common/tls' if scenario.scope == 'system' else user_tls }}"
+    gateway_service: "{{ 'snap.openshell.system-gateway.service' if scenario.scope == 'system' else gateway_user_service }}"
+    gateway_owner: "{{ 'root' if scenario.scope == 'system' else test_user }}"
+    # The CLI user must be able to traverse common/ to reach the mount fixture.
+    gateway_directory_mode: "{{ '0755' if scenario.scope == 'system' else '0700' }}"
+    mount_source: "{{ '/var/snap/openshell/common/project' if scenario.scope == 'system' else test_home }}"
+- name: Prepare system snap mount source outside the private home
+  ansible.builtin.file:
+    path: "{{ mount_source }}"
+    state: directory
+    mode: '0777'
+  when: scenario.scope == 'system' and scenario.mounts

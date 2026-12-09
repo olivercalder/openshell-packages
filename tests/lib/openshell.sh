@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Standalone checks against an already-running gateway. Run as root to execute
 # CLI commands as TEST_USER (default: test). Mounts use MOUNT_DRIVER and optional
-# MOUNT_SOURCE (existing writable parent) / MOUNT_SELINUX_LABEL. No Spread state.
+# MOUNT_SOURCE (existing writable parent) / MOUNT_SELINUX_LABEL. No harness state.
 
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "FAIL %s:%s: %s (exit %s)\n" "${BASH_SOURCE[0]}" "$LINENO" "$BASH_COMMAND" "$?" >&2' ERR
 LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 . "$LIB_DIR/user-context.sh"
 TEST_HOME=$(test_user_home)

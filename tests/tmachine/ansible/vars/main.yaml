@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+test_user: test
+test_home: /home/test
+test_root: /var/lib/openshell-package-tests
+test_lib: /var/lib/openshell-package-tests/lib
+user_environment:
+  HOME: "{{ test_home }}"
+  XDG_RUNTIME_DIR: "/run/user/{{ test_uid }}"
+  DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ test_uid }}/bus"

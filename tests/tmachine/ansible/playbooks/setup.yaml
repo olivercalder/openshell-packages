@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Prepare a package-test environment
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files: [../vars/main.yaml]
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+    - name: Gather platform facts
+      ansible.builtin.setup:
+    - name: Read environment definition
+      ansible.builtin.include_vars:
+        file: "{{ environment_config }}"
+    - name: Require a disposable VM
+      ansible.builtin.command: systemd-detect-virt --vm --quiet
+      changed_when: false
+    - name: Stop future APT maintenance without interrupting an upgrade
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [apt-daily.timer, apt-daily-upgrade.timer]
+      when: ansible_facts.os_family == 'Debian'
+    - name: Wait for existing APT maintenance
+      ansible.builtin.shell: |
+        for unit in apt-daily.service apt-daily-upgrade.service; do
+          state=$(systemctl show "$unit" --property=ActiveState --value)
+          case "$state" in inactive|failed) ;; *) exit 1 ;; esac
+        done
+      register: apt_maintenance
+      until: apt_maintenance.rc == 0
+      retries: 360
+      delay: 5
+      changed_when: false
+      when: ansible_facts.os_family == 'Debian'
+    - name: Refresh APT metadata
+      ansible.builtin.apt:
+        update_cache: true
+        lock_timeout: 300
+      when: ansible_facts.os_family == 'Debian'
+    - name: Install test tools and snapd
+      ansible.builtin.package:
+        # ACLs let Ansible become the separate unprivileged test account.
+        name: [acl, curl, jq, snapd]
+        state: present
+    - name: Create Fedora snap path
+      ansible.builtin.file:
+        src: /var/lib/snapd/snap
+        dest: /snap
+        state: link
+        force: true
+      when: ansible_facts.distribution == 'Fedora'
+    - name: Start snapd socket
+      ansible.builtin.systemd_service:
+        name: snapd.socket
+        enabled: true
+        state: started
+    - name: Wait for snapd seeding
+      ansible.builtin.command: snap wait system seed.loaded
+      changed_when: false
+    - name: Require AppArmor on Ubuntu
+      ansible.builtin.command: aa-enabled
+      changed_when: false
+      when: ansible_facts.distribution == 'Ubuntu'
+    - name: Require enforcing SELinux on Fedora
+      ansible.builtin.command: getenforce
+      register: selinux
+      changed_when: false
+      failed_when: selinux.rc != 0 or selinux.stdout != 'Enforcing'
+      when: ansible_facts.distribution == 'Fedora'
+    - name: Create unprivileged gateway and CLI account
+      ansible.builtin.user:
+        name: "{{ test_user }}"
+        home: "{{ test_home }}"
+        shell: /bin/bash
+        create_home: true
+    - name: Read test account IDs
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ test_user }}"
+    - name: Set test account UID
+      ansible.builtin.set_fact:
+        test_uid: "{{ ansible_facts.getent_passwd[test_user][1] }}"
+    - name: Enable the test account's user manager at boot
+      ansible.builtin.command: "loginctl enable-linger {{ test_user }}"
+      changed_when: false
+    - name: Create test configuration directory
+      ansible.builtin.file:
+        path: "{{ test_root }}"
+        state: directory
+        mode: '0755'
+    - name: Persist environment definition for installers and testsuites
+      ansible.builtin.copy:
+        src: "{{ environment_config }}"
+        dest: "{{ test_root }}/environment.json"
+        mode: '0644'
+    - name: Discover native packages already supplied by the cloud image
+      ansible.builtin.package_facts:
+        manager: auto
+    - name: Remove preinstalled runtimes before preparing the selected arrangement
+      ansible.builtin.package:
+        name: "{{ ansible_facts.packages.keys() | intersect(['podman', 'podman-docker', 'docker', 'docker.io', 'docker-ce', 'docker-ce-cli', 'moby-engine', 'docker-cli']) }}"
+        state: absent
+    - name: Verify the image has no preinstalled container runtimes
+      ansible.builtin.shell: |
+        set -eu
+        if command -v docker || command -v podman || snap list docker || snap list openshell; then
+          echo 'The clean package-test baseline contains an unexpected runtime or OpenShell installation' >&2
+          exit 1
+        fi
+      changed_when: false
+    - name: Start the baseline user manager
+      ansible.builtin.systemd_service:
+        name: "user@{{ test_uid }}.service"
+        state: started
+    - name: Wait for the user bus
+      become_user: "{{ test_user }}"
+      ansible.builtin.command: systemctl --user daemon-reload
+      environment: "{{ user_environment }}"
+      register: user_bus
+      until: user_bus.rc == 0
+      retries: 30
+      delay: 1
+      changed_when: false

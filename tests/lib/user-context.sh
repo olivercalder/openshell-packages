@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Private library. Public interfaces are test-user.sh and openshell.sh.
+# Private library shared by the gateway and lifecycle checks.
 # TEST_USER defaults to test. Always discover IDs/home from the account database.
 
 TEST_USER=${TEST_USER:-test}

@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Stop the previous user gateway
+  become_user: "{{ test_user }}"
+  ansible.builtin.systemd_service:
+    name: "{{ gateway_user_service }}"
+    scope: user
+    state: stopped
+  environment: "{{ user_environment }}"
+- name: Prepare the package's gateway service model
+  ansible.builtin.include_tasks: "gateway-{{ gateway_kind }}-prepare.yaml"
+- name: Clear previous client registration and operator configuration
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ user_config_root }}/gateways"
+    - "{{ user_config_root }}/active_gateway"
+    - "{{ user_config_root }}/gateway.toml"
+    # A system scenario copies its client CA into user_tls. Reusing the old
+    # user server certificate on the next scenario would mix two PKIs.
+    - "{{ user_tls }}"
+- name: Create operator configuration directory
+  ansible.builtin.file:
+    path: "{{ gateway_config | dirname }}"
+    state: directory
+    owner: "{{ gateway_owner }}"
+    mode: "{{ gateway_directory_mode }}"
+  when: configure_driver
+- name: Write the scenario's gateway configuration
+  ansible.builtin.template:
+    src: ../templates/gateway.toml.j2
+    dest: "{{ gateway_config }}"
+    owner: "{{ gateway_owner }}"
+    mode: '0600'
+  when: configure_driver
+- name: Start the package's gateway service model
+  ansible.builtin.include_tasks: "gateway-{{ gateway_kind }}-start.yaml"
+- name: Verify gateway behavior
+  ansible.builtin.command:
+    argv: [bash, "{{ test_lib }}/gateway-check.sh"]
+  environment:
+    PATH: /snap/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    TEST_USER: "{{ test_user }}"
+    TEST_SCOPE: "{{ scenario.scope }}"
+    TEST_SERVICE: "{{ gateway_service }}"
+    TEST_SNAP: "{{ 'true' if gateway_is_snap else 'false' }}"
+    TEST_TLS: "{{ gateway_tls }}"
+    TEST_USER_TLS: "{{ user_tls }}"
+    TEST_REJECT: "{{ 'true' if expect_rejection else 'false' }}"
+    TEST_DRIVER: "{{ expected_driver }}"
+    TEST_NNP: "{{ 'true' if check_nnp else 'false' }}"
+    TEST_ACTION: "{{ test_action }}"
+    MOUNT_DRIVER: "{{ expected_driver }}"
+    MOUNT_SOURCE: "{{ mount_source }}"
+    MOUNT_SELINUX_LABEL: "{{ 'private' if test_platform == 'fedora-44' else '' }}"
+  changed_when: false
+  # Bounds the complete execution, including a stuck sandbox create/exec call.
+  async: "{{ 1800 if test_runtime == 'vm' else 1200 }}"
+  poll: 5

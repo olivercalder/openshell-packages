@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+- name: Exercise packaged gateways
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files: [../vars/main.yaml]
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+    - name: Load environment
+      ansible.builtin.import_tasks: ../tasks/load-environment.yaml
+    - name: Load the package's gateway service model
+      ansible.builtin.include_vars:
+        file: "../vars/gateway-{{ gateway_kind }}.yaml"
+    - name: Check supported suite and environment combinations
+      ansible.builtin.assert:
+        that: package_supported
+        fail_msg: "{{ test_suite }} does not support {{ test_runtime }} on {{ test_platform }}"
+    - name: Copy reusable behavioral checks
+      ansible.builtin.copy:
+        src: "{{ test_helpers }}/"
+        dest: "{{ test_lib }}/"
+        mode: preserve
+    - name: Run package scenarios with failure diagnostics
+      block:
+        - name: Verify the selected installer
+          when: verify_local_installer | default(true)
+          block:
+            - name: Read installed package format
+              ansible.builtin.slurp:
+                src: "{{ test_root }}/package-format"
+              register: installed_format
+            - name: Require matching installer
+              ansible.builtin.assert:
+                that: (installed_format.content | b64decode) == test_suite
+        - name: Run package-specific suite preparation
+          ansible.builtin.include_tasks: "{{ prepare_suite_tasks }}"
+          when: prepare_suite_tasks is defined
+        - name: Exercise the package's gateway scenarios
+          ansible.builtin.include_tasks: ../tasks/scenario.yaml
+          loop: "{{ package_scenarios }}"
+          loop_control:
+            loop_var: scenario
+            label: "{{ test_suite }} / {{ test_runtime }} / {{ scenario.scope }} / {{ 'mounts' if scenario.mounts else 'lifecycle' }}"
+          when: scenario.enabled | default(true)
+      rescue:
+        - name: Collect gateway diagnostics before the VM is discarded
+          ansible.builtin.include_tasks: ../tasks/diagnostics.yaml
+        - name: Report the failed scenario
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_task.name }} failed; see the task output and diagnostics above."

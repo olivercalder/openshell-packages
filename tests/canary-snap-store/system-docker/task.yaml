@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+summary: Configure the published edge snap with its system gateway and Docker
+systems: [ubuntu-*, debian-*, fedora-*, archlinux-*]
+kill-timeout: 15m
+prepare: |
+  "$TESTSLIB/platform.sh" install-system-docker
+  snap install openshell --channel=latest/edge
+execute: |
+  TEST_HOME=$("$TESTSLIB/test-user.sh" get-home)
+  # Auto-connections are the canary's subject: do not connect interfaces manually.
+  snap info openshell | grep -E '^tracking: +latest/edge$'
+  test "$(snap get openshell gateway-mode)" = user
+  snap connections openshell | grep -E '^docker +openshell:docker +:docker +'
+  snap connections openshell | grep -E '^log-observe +openshell:log-observe +:log-observe +'
+  snap connections openshell | grep -E '^system-observe +openshell:system-observe +:system-observe +'
+
+  snap set openshell gateway-mode=system
+  systemctl is-active --quiet snap.openshell.system-gateway.service
+  source_tls=/var/snap/openshell/common/tls
+  user_tls="$TEST_HOME/snap/openshell/common/.local/state/openshell/tls"
+  "$TESTSLIB/openshell.sh" wait-for-tls "$source_tls"
+  "$TESTSLIB/openshell.sh" copy-client-tls "$source_tls" "$user_tls"
+  "$TESTSLIB/openshell.sh" register-gateway
+  "$TESTSLIB/openshell.sh" wait-for-gateway
+  "$TESTSLIB/openshell.sh" assert-driver docker

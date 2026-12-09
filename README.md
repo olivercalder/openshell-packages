@@ -106,6 +106,45 @@ nix flake check
 
 ## Integration tests
 
+### Spread package tests
+
+Spread runs package and driver tests in disposable image-garden VMs. It requires
+Linux with KVM; VM-driver tests also require nested virtualization. Install the
+spread backend first:
+
+```sh
+sudo snap install image-garden
+sudo snap alias image-garden.spread spread
+```
+
+Place any package artifacts to test in the repository root, with one
+matching artifact per package and architecture matching the test suites
+you intend to run.
+
+Then, run any combination of systems, suites, and tests you wish:
+
+```sh
+spread -list
+# runs all tests for ubuntu 26.04
+spread -v garden:ubuntu-cloud-26.04
+# runs the deb test suite on all systems
+spread -v garden:tests/deb/
+# runs the rpm test suite on fedora 44
+spread -v garden:fedora-cloud-44:tests/rpm/
+# runs a particular test from the snap suite on debian 12
+spread -v garden:debian-cloud-12:tests/snap/user-podman-mount
+```
+
+Run `spread -v garden` for the full applicable matrix, including Snap Store
+canaries, though beware that this requires a lot of system memory, as VMs run
+in parallel.
+
+Executable helpers under `tests/lib/` provide focused commands which should be
+reusable by other test frameworks. Do not run destructive fixture helpers on a
+workstation or a VM containing work you want to keep.
+
+### tmachine
+
 Run the integration tests in an Ubuntu or a Fedora virtual machine. This needs
 Linux with KVM:
 

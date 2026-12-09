@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+summary: Exercise the Debian package with its user gateway and rootless Podman
+systems: [ubuntu-cloud-26.04, ubuntu-cloud-26.10, debian-cloud-13, debian-cloud-13-aa]
+kill-timeout: 20m
+prepare: |
+  TEST_HOME=$("$TESTSLIB/test-user.sh" get-home)
+  "$TESTSLIB/platform.sh" install-podman
+  "$TESTSLIB/test-user.sh" assert-subordinate-ids
+  "$TESTSLIB/platform.sh" install-local deb "$SPREAD_PATH"
+
+  test_uid=$(id -u "$TEST_USER")
+  "$TESTSLIB/test-user.sh" run-as-test-user install -d -m 700 "$TEST_HOME/.config/openshell"
+  install -m 600 -o "$TEST_USER" -g "$(id -gn "$TEST_USER")" /dev/stdin \
+    "$TEST_HOME/.config/openshell/gateway.toml" <<EOF
+  [openshell]
+  version = 2
+
+  [openshell.gateway]
+  compute_driver = "podman"
+
+  [openshell.drivers.podman]
+  socket_path = "/run/user/$test_uid/podman/podman.sock"
+  EOF
+execute: |
+  TEST_HOME=$("$TESTSLIB/test-user.sh" get-home)
+  "$TESTSLIB/test-user.sh" run-as-test-user systemctl --user enable --now podman.socket
+  "$TESTSLIB/test-user.sh" run-as-test-user podman info >/dev/null
+  "$TESTSLIB/test-user.sh" run-as-test-user systemctl --user enable --now openshell-gateway.service
+  "$TESTSLIB/openshell.sh" wait-for-tls "$TEST_HOME/.local/state/openshell/tls"
+  "$TESTSLIB/openshell.sh" register-gateway
+  "$TESTSLIB/openshell.sh" wait-for-gateway
+  "$TESTSLIB/openshell.sh" assert-driver podman
+  "$TESTSLIB/openshell.sh" check-sandbox-lifecycle

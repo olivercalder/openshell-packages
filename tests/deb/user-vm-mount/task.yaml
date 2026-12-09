@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+summary: Exercise VM bind mounts with the Debian package user gateway
+systems: [ubuntu-*, debian-*]
+kill-timeout: 30m
+environment:
+  MOUNT_TEST/read: read
+  MOUNT_TEST/write: write
+  MOUNT_TEST/chmod: chmod
+prepare: |
+  TEST_HOME=$("$TESTSLIB/test-user.sh" get-home)
+  "$TESTSLIB/platform.sh" install-packages e2fsprogs
+  test -c /dev/kvm
+  kvm_group=$(stat -c %G /dev/kvm)
+  usermod -aG "$kvm_group" "$TEST_USER"
+  "$TESTSLIB/test-user.sh" restart-user-manager
+  "$TESTSLIB/test-user.sh" run-as-test-user bash -c 'exec 3<>/dev/kvm'
+  "$TESTSLIB/platform.sh" install-local deb "$SPREAD_PATH"
+
+  test_uid=$(id -u "$TEST_USER")
+  test_gid=$(id -g "$TEST_USER")
+  "$TESTSLIB/test-user.sh" run-as-test-user install -d -m 700 "$TEST_HOME/.config/openshell"
+  install -m 600 -o "$TEST_USER" -g "$(id -gn "$TEST_USER")" /dev/stdin \
+    "$TEST_HOME/.config/openshell/gateway.toml" <<EOF
+  [openshell]
+  version = 2
+
+  [openshell.gateway]
+  compute_driver = "vm"
+  guest_tls_ca = "$TEST_HOME/.local/state/openshell/tls/ca.crt"
+
+  [openshell.drivers.vm]
+  grpc_endpoint = "https://host.openshell.internal:17670"
+  driver_dir = "/usr/libexec/openshell"
+  state_dir = "$TEST_HOME/.local/state/openshell/vm-driver"
+  sandbox_uid = $test_uid
+  sandbox_gid = $test_gid
+  allow_driver_config = true
+  enable_bind_mounts = true
+
+  [openshell.drivers.vm.resource_admission]
+  enabled = false
+  EOF
+  "$TESTSLIB/test-user.sh" run-as-test-user systemctl --user daemon-reload
+execute: |
+  TEST_HOME=$("$TESTSLIB/test-user.sh" get-home)
+  "$TESTSLIB/test-user.sh" run-as-test-user systemctl --user enable --now openshell-gateway.service
+  "$TESTSLIB/openshell.sh" wait-for-tls "$TEST_HOME/.local/state/openshell/tls"
+  "$TESTSLIB/openshell.sh" register-gateway
+  "$TESTSLIB/openshell.sh" wait-for-gateway
+  "$TESTSLIB/openshell.sh" assert-driver vm
+  export MOUNT_DRIVER=vm
+  case "$MOUNT_TEST" in
+    read) "$TESTSLIB/openshell.sh" check-bind-mount-read ;;
+    write) "$TESTSLIB/openshell.sh" check-bind-mount-write ;;
+    chmod) "$TESTSLIB/openshell.sh" check-bind-mount-chmod ;;
+    *) exit 2 ;;
+  esac

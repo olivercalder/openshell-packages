@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+summary: Exercise the snap user gateway with system Docker
+systems: [ubuntu-*, debian-*, fedora-*, archlinux-*]
+kill-timeout: 20m
+prepare: |
+  "$TESTSLIB/platform.sh" install-system-docker
+  "$TESTSLIB/test-user.sh" grant-docker-access native
+
+  "$TESTSLIB/platform.sh" install-local snap "$SPREAD_PATH"
+execute: |
+  test_home=$("$TESTSLIB/test-user.sh" get-home)
+  snap set openshell gateway-mode=user
+  "$TESTSLIB/test-user.sh" run-as-test-user systemctl --user enable --now snap.openshell.user-gateway.service
+  if systemctl is-active --quiet snap.openshell.system-gateway.service; then
+      echo "system gateway unexpectedly active in user mode" >&2
+      exit 1
+  fi
+  "$TESTSLIB/openshell.sh" wait-for-tls "$test_home/snap/openshell/common/.local/state/openshell/tls"
+  "$TESTSLIB/openshell.sh" register-gateway
+  "$TESTSLIB/openshell.sh" wait-for-gateway
+  "$TESTSLIB/openshell.sh" assert-driver docker
+  "$TESTSLIB/openshell.sh" check-sandbox-lifecycle

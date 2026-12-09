@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+summary: Exercise Docker bind mounts with the snap system gateway
+systems: [ubuntu-*, debian-*, fedora-*, archlinux-*]
+kill-timeout: 20m
+environment:
+  MOUNT_DRIVER: docker
+  MOUNT_TEST/read: check-bind-mount-read
+  MOUNT_TEST/write: check-bind-mount-write
+  MOUNT_TEST/chmod: check-bind-mount-chmod
+prepare: |
+  "$TESTSLIB/platform.sh" install-system-docker
+
+  "$TESTSLIB/platform.sh" install-local snap "$SPREAD_PATH"
+
+  install -m 600 /dev/stdin /var/snap/openshell/common/gateway.toml <<'EOF'
+  [openshell]
+  version = 2
+
+  [openshell.gateway]
+  compute_driver = "docker"
+
+  [openshell.drivers.docker]
+  allow_driver_config = true
+  enable_bind_mounts = true
+
+  [openshell.drivers.docker.resource_admission]
+  enabled = false
+  EOF
+execute: |
+  test_home=$("$TESTSLIB/test-user.sh" get-home)
+  snap set openshell gateway-mode=system
+  systemctl is-active --quiet snap.openshell.system-gateway.service
+  "$TESTSLIB/openshell.sh" copy-client-tls /var/snap/openshell/common/tls \
+      "$test_home/snap/openshell/common/.local/state/openshell/tls"
+  "$TESTSLIB/openshell.sh" register-gateway
+  "$TESTSLIB/openshell.sh" wait-for-gateway
+  "$TESTSLIB/openshell.sh" assert-driver docker
+
+  case "$SPREAD_SYSTEM" in
+      fedora-*) export MOUNT_SELINUX_LABEL=private ;;
+      ubuntu-*|debian-*|archlinux-*) unset MOUNT_SELINUX_LABEL ;;
+      *) echo "unexpected system: $SPREAD_SYSTEM" >&2; exit 1 ;;
+  esac
+  # The system snap gateway cannot access the test user's home directory.
+  export MOUNT_SOURCE=/var/snap/openshell/common/project
+  install -d -m 777 "$MOUNT_SOURCE"
+  "$TESTSLIB/openshell.sh" "$MOUNT_TEST"

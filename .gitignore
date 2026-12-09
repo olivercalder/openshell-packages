@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# Locally built snaps.
+# Locally built packages
 /*.snap
+/*.deb
+/*.rpm
+
+# Local Spread and image-garden state and test results.
+/.image-garden/
+/.spread-reuse*.yaml
 
 # Python packaging tests.
 __pycache__/

@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+summary: Exercise RPM bind mounts with the user gateway and Podman
+systems: [fedora-*]
+kill-timeout: 20m
+environment:
+  MOUNT_TEST/read: read
+  MOUNT_TEST/write: write
+  MOUNT_TEST/chmod: chmod
+prepare: |
+  TEST_HOME=$("$TESTSLIB/test-user.sh" get-home)
+  "$TESTSLIB/test-user.sh" assert-subordinate-ids
+  "$TESTSLIB/platform.sh" install-local rpm "$SPREAD_PATH"
+
+  test_uid=$(id -u "$TEST_USER")
+  "$TESTSLIB/test-user.sh" run-as-test-user install -d -m 700 "$TEST_HOME/.config/openshell"
+  install -m 600 -o "$TEST_USER" -g "$(id -gn "$TEST_USER")" /dev/stdin \
+    "$TEST_HOME/.config/openshell/gateway.toml" <<EOF
+  [openshell]
+  version = 2
+
+  [openshell.gateway]
+  compute_driver = "podman"
+
+  [openshell.drivers.podman]
+  socket_path = "/run/user/$test_uid/podman/podman.sock"
+  allow_driver_config = true
+  enable_bind_mounts = true
+  userns = "keep-id:uid=1000,gid=1000"
+
+  [openshell.drivers.podman.resource_admission]
+  enabled = false
+  EOF
+execute: |
+  TEST_HOME=$("$TESTSLIB/test-user.sh" get-home)
+  "$TESTSLIB/test-user.sh" run-as-test-user systemctl --user enable --now podman.socket
+  "$TESTSLIB/test-user.sh" run-as-test-user podman info >/dev/null
+  "$TESTSLIB/test-user.sh" run-as-test-user systemctl --user enable --now openshell-gateway.service
+  "$TESTSLIB/openshell.sh" wait-for-tls "$TEST_HOME/.local/state/openshell/tls"
+  "$TESTSLIB/openshell.sh" register-gateway
+  "$TESTSLIB/openshell.sh" wait-for-gateway
+  "$TESTSLIB/openshell.sh" assert-driver podman
+  export MOUNT_DRIVER=podman
+  export MOUNT_SELINUX_LABEL=private
+  case "$MOUNT_TEST" in
+    read) "$TESTSLIB/openshell.sh" check-bind-mount-read ;;
+    write) "$TESTSLIB/openshell.sh" check-bind-mount-write ;;
+    chmod) "$TESTSLIB/openshell.sh" check-bind-mount-chmod ;;
+    *) exit 2 ;;
+  esac

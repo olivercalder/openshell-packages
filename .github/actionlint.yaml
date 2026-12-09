@@ -2,3 +2,5 @@
 self-hosted-runner:
   labels:
     - openshell-hosted-amd64-8
+    - openshell-hosted-amd64-16
+    - openshell-hosted-arm64-16
